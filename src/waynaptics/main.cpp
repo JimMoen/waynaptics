@@ -16,12 +16,17 @@
 #include "include/output_backend.h"
 #include "include/ptrveloc.h"
 #include "include/options.h"
+#include "include/scroll_interceptor.h"
+#include "include/input_monitor.h"
+#include "include/xi_properties.h"
+#include <synaptics-properties.h>
 
 extern "C" {
     extern InputDriverRec SYNAPTICS;
 }
 
 extern bool g_verbose_mouse_events;  // defined in event_posting.cpp
+extern double g_pointer_speed;       // defined in event_posting.cpp
 
 bool g_verbose_evdev_events = false;
 
@@ -100,9 +105,25 @@ static void print_usage(const char *prog) {
         "                        scroll-point (default) or generic\n"
         "      --scroll-factor <N>\n"
         "                        Scroll speed multiplier (default: 5 for scroll-point)\n"
+        "      --pointer-speed <N>\n"
+        "                        Pointer speed multiplier (default: 0.4)\n"
         "      --dry             Dry mode: don't grab device, don't create uinput\n"
         "      --no-hires-scroll Disable hi-res scroll events (REL_WHEEL_HI_RES)\n"
         "      --no-lores-scroll Disable low-res scroll events (REL_WHEEL)\n"
+        "      --no-scroll-interrupt\n"
+        "                        Disable scroll interrupt (momentum still works)\n"
+        "      --momentum-damping <N>\n"
+        "                        Momentum damping per 16ms frame (default: 0.95)\n"
+        "      --brake-duration <N>\n"
+        "                        External mouse brake duration in ms (default: 50, 0=instant)\n"
+        "      --min-emit-hires <N>\n"
+        "                        Min hi-res units per emit, below this skip (default: 120)\n"
+        "      --linear-decel-ms <N>\n"
+        "                        Tail linear deceleration duration in ms (default: 376)\n"
+        "      --linear-stop-hires <N>\n"
+        "                        Stop linear decel when per-emit hires < N (default: 7)\n"
+        "      --interrupt-on-key\n"
+        "                        Keyboard input also interrupts momentum scroll\n"
         "      --log-evdev       Log raw evdev touchpad events to stderr\n"
         "      --log-output      Log produced mouse/scroll output events to stderr\n"
         "  -h, --help            Print this help and exit\n",
@@ -117,22 +138,37 @@ int main(int argc, char *argv[]) {
     bool hires_scroll = true;
     bool lores_scroll = true;
     const char *mouse_type = "scroll-point";
-    double scroll_factor = -1.0;  // -1 = use default for mouse type
+    double scroll_factor = -1.0;
     bool log_evdev = false;
     bool log_output = false;
+    bool no_scroll_interrupt = false;
+    double momentum_damping = 0.95;
+    int brake_duration = 50;
+    int min_emit_hires = 120;
+    int linear_decel_ms = 376;
+    int linear_stop_hires = 7;
+    bool interrupt_on_key = false;
 
     static struct option long_options[] = {
-        {"config",      required_argument, nullptr, 'c'},
-        {"device",      required_argument, nullptr, 'd'},
-        {"device-name", required_argument, nullptr, 'n'},
-        {"dry",             no_argument,       nullptr, 1},
-        {"log-evdev",       no_argument,       nullptr, 2},
-        {"log-output",      no_argument,       nullptr, 3},
-        {"no-hires-scroll", no_argument,       nullptr, 4},
-        {"no-lores-scroll", no_argument,       nullptr, 5},
-        {"mouse-type",      required_argument, nullptr, 6},
-        {"scroll-factor",   required_argument, nullptr, 7},
-        {"help",        no_argument,       nullptr, 'h'},
+        {"config",               required_argument, nullptr, 'c'},
+        {"device",               required_argument, nullptr, 'd'},
+        {"device-name",          required_argument, nullptr, 'n'},
+        {"dry",                  no_argument,       nullptr, 1},
+        {"log-evdev",            no_argument,       nullptr, 2},
+        {"log-output",           no_argument,       nullptr, 3},
+        {"no-hires-scroll",      no_argument,       nullptr, 4},
+        {"no-lores-scroll",      no_argument,       nullptr, 5},
+        {"mouse-type",           required_argument, nullptr, 6},
+        {"scroll-factor",        required_argument, nullptr, 7},
+        {"no-scroll-interrupt",  no_argument,       nullptr, 8},
+        {"momentum-damping",     required_argument, nullptr, 9},
+        {"brake-duration",       required_argument, nullptr, 11},
+        {"interrupt-on-key",     no_argument,       nullptr, 12},
+        {"pointer-speed",        required_argument, nullptr, 13},
+        {"min-emit-hires",       required_argument, nullptr, 15},
+        {"linear-decel-ms",      required_argument, nullptr, 16},
+        {"linear-stop-hires",    required_argument, nullptr, 17},
+        {"help",                 no_argument,       nullptr, 'h'},
         {nullptr, 0, nullptr, 0}
     };
 
@@ -149,6 +185,14 @@ int main(int argc, char *argv[]) {
             case 5:   lores_scroll = false; break;
             case 6:   mouse_type = optarg; break;
             case 7:   scroll_factor = atof(optarg); break;
+            case 8:   no_scroll_interrupt = true; break;
+            case 9:   momentum_damping = atof(optarg); break;
+            case 11:  brake_duration = atoi(optarg); break;
+            case 12:  interrupt_on_key = true; break;
+            case 13:  g_pointer_speed = atof(optarg); break;
+            case 15:  min_emit_hires = atoi(optarg); break;
+            case 16:  linear_decel_ms = atoi(optarg); break;
+            case 17:  linear_stop_hires = atoi(optarg); break;
             case 'h': print_usage(argv[0]); return 0;
             default:  print_usage(argv[0]); return 1;
         }
@@ -245,15 +289,54 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    // --- Force CoastingSpeed=0 to disable driver coasting ---
+    {
+        Atom coasting_atom = XIGetKnownProperty(SYNAPTICS_PROP_COASTING_SPEED);
+        if (coasting_atom) {
+            XIPropertyValuePtr val = waynaptics_get_property_value(coasting_atom);
+            if (val && val->data) {
+                ((float *)val->data)[0] = 0.0f;
+                waynaptics_call_set_property_handler(&devRec, coasting_atom, val, FALSE);
+                fprintf(stderr, "waynaptics: CoastingSpeed forced to 0 (momentum engine takes over)\n");
+            }
+        }
+    }
+
+    // --- Set up ScrollInterceptor ---
+    auto *scroll_interceptor = new ScrollInterceptor();
+    scroll_interceptor->set_output_backend(g_output_backend);
+    scroll_interceptor->set_damping(momentum_damping);
+    scroll_interceptor->set_brake_duration_ms(brake_duration);
+    scroll_interceptor->set_min_emit_hires(min_emit_hires);
+    scroll_interceptor->set_linear_decel_ms(linear_decel_ms);
+    scroll_interceptor->set_linear_stop_hires(linear_stop_hires);
+    scroll_interceptor->set_interrupt_on_key(interrupt_on_key);
+    scroll_interceptor->set_enabled(!no_scroll_interrupt);
+    scroll_interceptor->set_scroll_factor(scroll_factor);
+    g_scroll_interceptor = scroll_interceptor;
+
     // --- DEVICE_ON ---
     if (info.device_control(&devRec, DEVICE_ON) != 0) {
         fprintf(stderr, "waynaptics: DEVICE_ON failed\n");
         info.device_control(&devRec, DEVICE_CLOSE);
+        delete scroll_interceptor;
+        g_scroll_interceptor = nullptr;
         g_output_backend->destroy();
         delete g_output_backend;
         free(info.name);
         delete opts;
         return 1;
+    }
+
+    // --- Set up InputMonitor (after DEVICE_ON so touchpad fd is resolved) ---
+    InputMonitor *input_monitor = nullptr;
+    if (!no_scroll_interrupt && !dry) {
+        input_monitor = new InputMonitor();
+        input_monitor->set_scroll_interceptor(scroll_interceptor);
+        input_monitor->set_interrupt_on_key(interrupt_on_key);
+        if (device_path)
+            input_monitor->set_touchpad_path(device_path);
+        input_monitor->start();
     }
 
     // --- Signal handlers ---
@@ -274,6 +357,18 @@ int main(int argc, char *argv[]) {
 
     // --- Cleanup ---
     fprintf(stderr, "waynaptics: shutting down...\n");
+
+    if (input_monitor) {
+        input_monitor->shutdown();
+        delete input_monitor;
+    }
+
+    if (g_scroll_interceptor) {
+        g_scroll_interceptor->shutdown();
+        delete g_scroll_interceptor;
+        g_scroll_interceptor = nullptr;
+    }
+
     info.device_control(&devRec, DEVICE_OFF);
     info.device_control(&devRec, DEVICE_CLOSE);
     g_output_backend->destroy();

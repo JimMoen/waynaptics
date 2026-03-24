@@ -2,12 +2,14 @@
 #include "include/output_backend.h"
 #include "include/device_init.h"
 #include "include/ptrveloc.h"
+#include "include/scroll_interceptor.h"
 
 #include <cstdarg>
 #include <cstdio>
 #include <cmath>
 
 bool g_verbose_mouse_events = false;
+double g_pointer_speed = 0.4;
 
 extern "C" void
 xf86PostMotionEvent(DeviceIntPtr dev, int is_absolute,
@@ -28,6 +30,9 @@ xf86PostMotionEvent(DeviceIntPtr dev, int is_absolute,
     /* Apply pointer acceleration (velocity tracking + profile) */
     waynaptics_accel_apply(dev, &dx, &dy);
 
+    dx *= g_pointer_speed;
+    dy *= g_pointer_speed;
+
     int out_dx = (int)round(dx);
     int out_dy = (int)round(dy);
 
@@ -36,6 +41,8 @@ xf86PostMotionEvent(DeviceIntPtr dev, int is_absolute,
                 raw_dx, raw_dy, out_dx, out_dy);
 
     if (out_dx != 0 || out_dy != 0) {
+        if (g_scroll_interceptor)
+            g_scroll_interceptor->on_pointer_motion();
         g_output_backend->post_motion(out_dx, out_dy);
         g_output_backend->sync();
     }
@@ -81,7 +88,11 @@ xf86PostMotionEventM(DeviceIntPtr dev, int is_absolute,
                     axis_name, value, info->increment);
         }
 
-        g_output_backend->post_scroll(info->type, value, info->increment);
+        if (g_scroll_interceptor && g_scroll_interceptor->enabled()) {
+            g_scroll_interceptor->on_scroll_event(info->type, value, info->increment);
+        } else {
+            g_output_backend->post_scroll(info->type, value, info->increment);
+        }
     }
 
     g_output_backend->sync();

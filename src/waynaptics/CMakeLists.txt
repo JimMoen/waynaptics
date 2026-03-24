@@ -37,9 +37,13 @@ add_executable(waynaptics main.cpp
         event_posting.cpp
         synclient_loader.cpp
         ptrveloc.cpp
+        scroll_interceptor.cpp
+        input_monitor.cpp
         include/device_init.h
         include/output_backend.h
-        include/xi_properties.h)
+        include/xi_properties.h
+        include/scroll_interceptor.h
+        include/input_monitor.h)
 target_include_directories(waynaptics PRIVATE include fakeclude ../../external/xf86-input-synaptics/include ../../external/xf86-input-synaptics/src ${LIBEVDEV_INCLUDE_DIRS} ${GLIB_INCLUDE_DIRS})
 target_link_libraries(waynaptics PRIVATE ${LIBEVDEV_LIBRARIES} ${GLIB_LDFLAGS})
 

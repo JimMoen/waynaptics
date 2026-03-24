@@ -33,6 +33,7 @@ public:
     void post_motion(int dx, int dy) override;
     void post_button(int button, bool is_down) override;
     void post_scroll(int scroll_type, double value, double scroll_increment) override;
+    void post_momentum_scroll(int scroll_type, int hires_delta) override;
     void sync() override;
 
 private:
@@ -41,6 +42,8 @@ private:
     int fd_ = -1;
     double accum_vert_ = 0.0;
     double accum_horiz_ = 0.0;
+    double momentum_accum_vert_ = 0.0;
+    double momentum_accum_horiz_ = 0.0;
 };
 
 bool UinputBackend::init() {
@@ -181,6 +184,33 @@ void UinputBackend::post_scroll(int scroll_type, double value, double scroll_inc
     sync();
 }
 
+void UinputBackend::post_momentum_scroll(int scroll_type, int hires_delta) {
+    bool vertical = (scroll_type == SCROLL_TYPE_VERTICAL);
+    uint16_t hi_res_code = vertical ? REL_WHEEL_HI_RES : REL_HWHEEL_HI_RES;
+    uint16_t legacy_code = vertical ? REL_WHEEL : REL_HWHEEL;
+    double &accum = vertical ? momentum_accum_vert_ : momentum_accum_horiz_;
+
+    int value = hires_delta;
+    if (vertical)
+        value = -value;
+
+    if (value == 0) return;
+
+    if (hires_scroll)
+        emit(EV_REL, hi_res_code, value);
+
+    accum += value;
+    if (lores_scroll) {
+        int clicks = static_cast<int>(accum / 120.0);
+        if (clicks != 0) {
+            emit(EV_REL, legacy_code, clicks);
+            accum -= clicks * 120.0;
+        }
+    }
+
+    sync();
+}
+
 void UinputBackend::sync() {
     emit(EV_SYN, SYN_REPORT, 0);
 }
@@ -196,6 +226,7 @@ public:
     void post_motion(int dx, int dy) override;
     void post_button(int button, bool is_down) override;
     void post_scroll(int scroll_type, double value, double scroll_increment) override;
+    void post_momentum_scroll(int scroll_type, int hires_delta) override;
     void sync() override;
 };
 
@@ -220,6 +251,11 @@ void DryBackend::post_scroll(int scroll_type, double value, double scroll_increm
 }
 
 void DryBackend::sync() {}
+
+void DryBackend::post_momentum_scroll(int scroll_type, int hires_delta) {
+    const char *axis = (scroll_type == SCROLL_TYPE_VERTICAL) ? "vert" : "horiz";
+    fprintf(stderr, "[DRY] momentum_scroll %s hires=%d\n", axis, hires_delta);
+}
 
 // Factory functions for main.cpp
 OutputBackend *waynaptics_create_uinput_backend(bool hires_scroll, bool lores_scroll,

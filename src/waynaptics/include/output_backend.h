@@ -10,6 +10,7 @@ struct OutputBackend {
     // value is the raw valuator delta from the synaptics driver
     // scroll_increment is the distance-per-click from SetScrollValuator
     virtual void post_scroll(int scroll_type, double value, double scroll_increment) = 0;
+    virtual void post_momentum_scroll(int scroll_type, int hires_delta) = 0;
     virtual void sync() = 0;
 };
 
