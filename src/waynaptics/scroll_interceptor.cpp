@@ -212,29 +212,29 @@ gboolean ScrollInterceptor::momentum_tick(gpointer data) {
         }
 
         double delta_hires = self->velocity_ * (dt_ms / 1000.0) * self->scroll_factor_;
-        self->hires_accum_ += delta_hires;
-
-        int emit_hires = static_cast<int>(self->hires_accum_);
-        if (emit_hires != 0) {
-            if (std::abs(emit_hires) < self->linear_stop_hires_) {
-                if (g_verbose_mouse_events)
-                    fprintf(stderr, "[MOMENTUM] linear stop: hires=%d < %d\n",
-                            emit_hires, self->linear_stop_hires_);
-                self->momentum_timer_id_ = 0;
-                self->velocity_ = 0.0;
-                self->state_ = IDLE;
-                self->ring_count_ = 0;
-                self->ring_head_ = 0;
-                return G_SOURCE_REMOVE;
-            }
-            self->hires_accum_ -= emit_hires;
-
-            if (g_verbose_mouse_events)
-                fprintf(stderr, "[MOMENTUM] linear: vel=%.1f hires=%d\n",
-                        self->velocity_, emit_hires);
-
-            self->backend_->post_momentum_scroll(self->scroll_type_, emit_hires);
+        int emit_hires = static_cast<int>(std::round(delta_hires));
+        if (emit_hires == 0) {
+            int sign = (self->velocity_ > 0) ? 1 : -1;
+            emit_hires = sign;
         }
+
+        if (std::abs(emit_hires) < self->linear_stop_hires_) {
+            if (g_verbose_mouse_events)
+                fprintf(stderr, "[MOMENTUM] linear stop: hires=%d < %d\n",
+                        emit_hires, self->linear_stop_hires_);
+            self->momentum_timer_id_ = 0;
+            self->velocity_ = 0.0;
+            self->state_ = IDLE;
+            self->ring_count_ = 0;
+            self->ring_head_ = 0;
+            return G_SOURCE_REMOVE;
+        }
+
+        if (g_verbose_mouse_events)
+            fprintf(stderr, "[MOMENTUM] linear: vel=%.1f hires=%d\n",
+                    self->velocity_, emit_hires);
+
+        self->backend_->post_momentum_scroll(self->scroll_type_, emit_hires);
 
         return G_SOURCE_CONTINUE;
     }
@@ -260,7 +260,6 @@ gboolean ScrollInterceptor::momentum_tick(gpointer data) {
     if (hires_per_8ms < self->min_emit_hires_ * 1.5) {
         self->linear_decel_ = std::abs(self->velocity_) / (self->linear_decel_ms_ / 1000.0);
         self->state_ = LINEAR_DECEL;
-        self->hires_accum_ = 0.0;
 
         if (g_verbose_mouse_events)
             fprintf(stderr, "[MOMENTUM] entering linear decel: vel=%.1f decel=%.1f\n",
@@ -271,15 +270,11 @@ gboolean ScrollInterceptor::momentum_tick(gpointer data) {
 
     if (self->backend_) {
         double delta_hires = self->velocity_ * (dt_ms / 1000.0) * self->scroll_factor_;
-        self->hires_accum_ += delta_hires;
-
-        int emit_hires = static_cast<int>(self->hires_accum_);
-        if (std::abs(emit_hires) >= self->min_emit_hires_) {
-            self->hires_accum_ -= emit_hires;
-
+        int emit_hires = static_cast<int>(std::round(delta_hires));
+        if (emit_hires != 0) {
             if (g_verbose_mouse_events)
-                fprintf(stderr, "[MOMENTUM] tick: vel=%.1f hires=%d accum=%.2f\n",
-                        self->velocity_, emit_hires, self->hires_accum_);
+                fprintf(stderr, "[MOMENTUM] tick: vel=%.1f hires=%d\n",
+                        self->velocity_, emit_hires);
 
             self->backend_->post_momentum_scroll(self->scroll_type_, emit_hires);
         }

@@ -119,7 +119,7 @@ static void print_usage(const char *prog) {
         "      --min-emit-hires <N>\n"
         "                        Min hi-res units per emit, below this skip (default: 120)\n"
         "      --linear-decel-ms <N>\n"
-        "                        Tail linear deceleration duration in ms (default: 376)\n"
+        "                        Tail linear deceleration duration in ms (default: 256)\n"
         "      --linear-stop-hires <N>\n"
         "                        Stop linear decel when per-emit hires < N (default: 7)\n"
         "      --interrupt-on-key\n"
@@ -145,7 +145,7 @@ int main(int argc, char *argv[]) {
     double momentum_damping = 0.95;
     int brake_duration = 50;
     int min_emit_hires = 120;
-    int linear_decel_ms = 376;
+    int linear_decel_ms = 256;
     int linear_stop_hires = 7;
     bool interrupt_on_key = false;
 

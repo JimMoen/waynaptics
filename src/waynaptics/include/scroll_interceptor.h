@@ -85,7 +85,7 @@ private:
     int idle_timeout_ms_ = 40;
     int brake_duration_ms_ = 50;
     int min_emit_hires_ = 120;
-    int linear_decel_ms_ = 376;
+    int linear_decel_ms_ = 256;
     int linear_stop_hires_ = 7;
     bool interrupt_on_key_ = false;
     bool enabled_ = true;
