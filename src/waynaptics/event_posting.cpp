@@ -36,9 +36,12 @@ xf86PostMotionEvent(DeviceIntPtr dev, int is_absolute,
     int out_dx = (int)round(dx);
     int out_dy = (int)round(dy);
 
-    if (g_verbose_mouse_events)
-        fprintf(stderr, "[MOUSE] motion raw=%d,%d accel=%d,%d\n",
+    if (g_verbose_mouse_events) {
+        int64_t ts = g_get_monotonic_time() / 1000;
+        fprintf(stderr, "[%lld.%03lld] [MOUSE] motion raw=%d,%d accel=%d,%d\n",
+                (long long)(ts / 1000), (long long)(ts % 1000),
                 raw_dx, raw_dy, out_dx, out_dy);
+    }
 
     if (out_dx != 0 || out_dy != 0) {
         if (g_scroll_interceptor)
@@ -56,8 +59,12 @@ xf86PostButtonEvent(DeviceIntPtr dev, int is_absolute,
     if (!g_output_backend)
         return;
 
-    if (g_verbose_mouse_events)
-        fprintf(stderr, "[MOUSE] button %d %s\n", button, is_down ? "down" : "up");
+    if (g_verbose_mouse_events) {
+        int64_t ts = g_get_monotonic_time() / 1000;
+        fprintf(stderr, "[%lld.%03lld] [MOUSE] button %d %s\n",
+                (long long)(ts / 1000), (long long)(ts % 1000),
+                button, is_down ? "down" : "up");
+    }
 
     g_output_backend->post_button(button, is_down != 0);
     g_output_backend->sync();
@@ -82,9 +89,11 @@ xf86PostMotionEventM(DeviceIntPtr dev, int is_absolute,
         double value = valuator_mask_get_double(mask, info->axis);
 
         if (g_verbose_mouse_events) {
+            int64_t ts = g_get_monotonic_time() / 1000;
             const char *axis_name =
                 (info->type == SCROLL_TYPE_VERTICAL) ? "vert" : "horiz";
-            fprintf(stderr, "[MOUSE] scroll %s value=%.2f increment=%.1f\n",
+            fprintf(stderr, "[%lld.%03lld] [MOUSE] scroll %s value=%.2f increment=%.1f\n",
+                    (long long)(ts / 1000), (long long)(ts % 1000),
                     axis_name, value, info->increment);
         }
 

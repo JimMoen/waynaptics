@@ -334,8 +334,25 @@ int main(int argc, char *argv[]) {
         input_monitor = new InputMonitor();
         input_monitor->set_scroll_interceptor(scroll_interceptor);
         input_monitor->set_interrupt_on_key(interrupt_on_key);
-        if (device_path)
-            input_monitor->set_touchpad_path(device_path);
+
+        const char *resolved_dev = device_path;
+        if (!resolved_dev) {
+            auto it = opts->options.find("Device");
+            if (it != opts->options.end())
+                resolved_dev = it->second.c_str();
+        }
+        if (resolved_dev) {
+            input_monitor->set_touchpad_path(resolved_dev);
+            int tp_fd = open(resolved_dev, O_RDONLY | O_NONBLOCK);
+            if (tp_fd >= 0) {
+                char phys[256] = {0};
+                if (ioctl(tp_fd, EVIOCGPHYS(sizeof(phys)), phys) >= 0) {
+                    input_monitor->set_touchpad_phys(phys);
+                    fprintf(stderr, "InputMonitor: touchpad phys=%s\n", phys);
+                }
+                close(tp_fd);
+            }
+        }
         input_monitor->start();
     }
 

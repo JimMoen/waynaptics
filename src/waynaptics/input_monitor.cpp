@@ -23,8 +23,8 @@ void InputMonitor::set_touchpad_path(const std::string &path) {
     touchpad_path_ = path;
 }
 
-void InputMonitor::set_interrupt_on_key(bool enabled) {
-    interrupt_on_key_ = enabled;
+void InputMonitor::set_touchpad_phys(const std::string &phys) {
+    touchpad_phys_ = phys;
 }
 
 bool InputMonitor::should_exclude(int fd, const std::string &path) {
@@ -37,7 +37,19 @@ bool InputMonitor::should_exclude(int fd, const std::string &path) {
             return true;
     }
 
+    if (!touchpad_phys_.empty()) {
+        char phys[256] = {0};
+        if (ioctl(fd, EVIOCGPHYS(sizeof(phys)), phys) >= 0) {
+            if (touchpad_phys_ == phys)
+                return true;
+        }
+    }
+
     return false;
+}
+
+void InputMonitor::set_interrupt_on_key(bool enabled) {
+    interrupt_on_key_ = enabled;
 }
 
 InputMonitor::DeviceClass InputMonitor::classify_device(int fd) {

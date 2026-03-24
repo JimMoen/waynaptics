@@ -22,6 +22,7 @@ public:
 
     void set_scroll_interceptor(ScrollInterceptor *interceptor);
     void set_touchpad_path(const std::string &path);
+    void set_touchpad_phys(const std::string &phys);
     void set_interrupt_on_key(bool enabled);
 
     bool start();
@@ -37,6 +38,7 @@ private:
 
     ScrollInterceptor *interceptor_ = nullptr;
     std::string touchpad_path_;
+    std::string touchpad_phys_;
     bool interrupt_on_key_ = false;
     std::vector<MonitoredDevice> devices_;
 };
